@@ -411,6 +411,8 @@
   .recipe-card.favorita { border-left: 4px solid #f0a500; }
   .recipe-card.esta-semana { border-left: 4px solid #7b5ea7; }
   .recipe-card.descongelar { border-left: 4px solid #5b9bd5; }
+  .recipe-card.reintentar { border-left: 4px solid #00897b; }
+  .recipe-card.no-repetir { border-left: 4px solid #c0392b; }
 
   .recipe-main {
     display: flex;
@@ -448,6 +450,8 @@
   .recipe-tag.estado-favorita { background: #fff8e1; color: #e65100; }
   .recipe-tag.estado-esta-semana { background: #f0ebfa; color: #7b5ea7; }
   .recipe-tag.estado-descongelar { background: #e3f2fd; color: #1565c0; }
+  .recipe-tag.estado-reintentar { background: #e0f2f1; color: #00695c; }
+  .recipe-tag.estado-no-repetir { background: #fdecea; color: #c0392b; }
 
   .recipe-link {
     font-size: 0.75rem;
@@ -1017,6 +1021,8 @@
           <button class="fpill" data-val="esta-semana">🎯 Esta semana</button>
           <button class="fpill" data-val="probada">✅ Probada</button>
           <button class="fpill" data-val="favorita">⭐ Favoritas</button>
+          <button class="fpill" data-val="reintentar">♻️ Volver a intentar</button>
+          <button class="fpill" data-val="no-repetir">❌ No repetir</button>
           <button class="fpill" data-val="descongelar">🧊 Descongelar</button>
         </div>
       </div>
@@ -1123,6 +1129,8 @@
       <button class="tag-opt" data-val="esta-semana">🎯 Esta semana</button>
       <button class="tag-opt" data-val="probada">✅ Probada</button>
       <button class="tag-opt" data-val="favorita">⭐ Favorita</button>
+      <button class="tag-opt" data-val="reintentar">♻️ Volver a intentar</button>
+      <button class="tag-opt" data-val="no-repetir">❌ No repetir</button>
       <button class="tag-opt" data-val="descongelar">🧊 Descongelar</button>
     </div>
 
@@ -2219,7 +2227,9 @@ function showAutocomplete(textarea, key, field) {
   if (!query || query.length < 1) { list.style.display = 'none'; return; }
 
   const recipes = getRecipes();
-  const matches = recipes.filter(r => r.name.toLowerCase().includes(query)).slice(0, 6);
+  const matches = recipes.filter(r => r.name.toLowerCase().includes(query))
+    .sort((x, y) => (x.estado === 'no-repetir') - (y.estado === 'no-repetir'))   // las «no repetir» al final
+    .slice(0, 6);
 
   if (!matches.length) { list.style.display = 'none'; return; }
 
@@ -2230,15 +2240,17 @@ function showAutocomplete(textarea, key, field) {
     const estArr = Array.isArray(r.estacion) ? r.estacion : (r.estacion ? [r.estacion] : []);
     const estLabel = estArr.map(e => ESTACION_LABELS[e]||e).filter(Boolean).join('+');
     const tags = [estLabel, PROTEINA_LABELS[r.proteina] || ''].filter(Boolean).join(' · ');
+    const aviso = r.estado === 'no-repetir' ? '❌ No repetir · ' : (r.estado === 'reintentar' ? '♻️ Volver a intentar · ' : '');
     item.innerHTML = `
       <div class="autocomplete-item-name">${r.name}</div>
-      ${tags ? `<div class="autocomplete-item-tags">${tags}</div>` : ''}
+      ${(aviso || tags) ? `<div class="autocomplete-item-tags"${r.estado === 'no-repetir' ? ' style="color:#c0392b;font-weight:600"' : ''}>${aviso}${tags}</div>` : ''}
     `;
     // Use mousedown so it fires before blur hides the list
     item.addEventListener('mousedown', e => {
       e.preventDefault();
       textarea.value = r.name;
       saveField(key, field, r.name);
+      if (r.estado === 'no-repetir') showToast('⚠️ Marcaste «' + r.name.slice(0, 50) + '» como «no repetir» (no te gustó).', 8000);
       if (r.link) {
         const linkInput = document.getElementById(`link-${key}-${field}`);
         if (linkInput) {
@@ -2265,7 +2277,7 @@ function hideAutocomplete(listId) {
 // ─── RECIPES ──────────────────────────────────────────────
 const ESTACION_LABELS = { cena: '🌙 Cena', verano: '☀️ Verano', invierno: '❄️ Invierno', todo: '🗓️ Todo el año' };
 const PROTEINA_LABELS = { legumbres: '🫘 Legumbres', soja: '🌱 Soja', tofu: '⬜ Tofu', huevo: '🍳 Huevo', queso: '🧀 Queso', verduras: '🥬 Solo verduras', heura: '🍗 Heura' };
-const ESTADO_LABELS = { probada: '✅ Probada', favorita: '⭐ Favorita', 'esta-semana': '🎯 Esta semana', descongelar: '🧊 Descongelar' };
+const ESTADO_LABELS = { probada: '✅ Probada', favorita: '⭐ Favorita', 'esta-semana': '🎯 Esta semana', descongelar: '🧊 Descongelar', reintentar: '♻️ Volver a intentar', 'no-repetir': '❌ No repetir' };
 
 let activeFilters = { estacion: '', proteina: '', estado: '' };
 let editingRecipeId = null;
@@ -2286,11 +2298,11 @@ function renderSuggestions() {
       if (!estArr.includes(activeFilters.estacion)) return false;
     }
     if (activeFilters.proteina && r.proteina !== activeFilters.proteina) return false;
-    if (activeFilters.estado === 'sin-probar' && (r.estado === 'probada' || r.estado === 'favorita' || r.estado === 'esta-semana' || r.estado === 'descongelar')) return false;
-    if (activeFilters.estado === 'esta-semana' && r.estado !== 'esta-semana') return false;
-    if (activeFilters.estado === 'probada' && r.estado !== 'probada') return false;
-    if (activeFilters.estado === 'favorita' && r.estado !== 'favorita') return false;
-    if (activeFilters.estado === 'descongelar' && r.estado !== 'descongelar') return false;
+    if (activeFilters.estado) {
+      const conocidos = ['probada', 'favorita', 'esta-semana', 'descongelar', 'reintentar', 'no-repetir'];
+      const e = conocidos.includes(r.estado) ? r.estado : 'sin-probar';
+      if (e !== activeFilters.estado) return false;
+    }
     if (isSearching && !r.name.toLowerCase().includes(searchQuery)) return false;
     return true;
   });
@@ -2322,6 +2334,8 @@ function renderSuggestions() {
     if (item.estado === 'probada') tags.push(`<span class="recipe-tag estado-probada">✅ Probada</span>`);
     if (item.estado === 'favorita') tags.push(`<span class="recipe-tag estado-favorita">⭐ Favorita</span>`);
     if (item.estado === 'descongelar') tags.push(`<span class="recipe-tag estado-descongelar">🧊 Descongelar</span>`);
+    if (item.estado === 'reintentar') tags.push(`<span class="recipe-tag estado-reintentar">♻️ Volver a intentar</span>`);
+    if (item.estado === 'no-repetir') tags.push(`<span class="recipe-tag estado-no-repetir">❌ No repetir</span>`);
 
     const displayName = isSearching
       ? item.name.replace(new RegExp(`(${searchQuery})`, 'gi'), '<mark style="background:#ffe4c4;border-radius:3px;padding:0 2px">$1</mark>')
@@ -2516,6 +2530,8 @@ function openExport(mode) {
         'favorita': '⭐ Favoritas',
         'probada': '✅ Probadas',
         'descongelar': '🧊 Descongelar',
+        'reintentar': '♻️ Volver a intentar (no me convenció del todo, darle otra oportunidad)',
+        'no-repetir': '❌ No repetir (no me gustó: NO incluir en el plan)',
         'sin-probar': '⭕ Sin probar',
         '': '⭕ Sin probar',
       };
@@ -2527,7 +2543,7 @@ function openExport(mode) {
       });
 
       text += '\n\n--- RECETAS ---\n';
-      ['esta-semana','favorita','probada','descongelar','sin-probar',''].forEach(estado => {
+      ['esta-semana','favorita','reintentar','probada','descongelar','sin-probar','','no-repetir'].forEach(estado => {
         const grupo = porEstado[estado];
         if (!grupo?.length) return;
         text += `\n${grupos[estado]}:\n`;
